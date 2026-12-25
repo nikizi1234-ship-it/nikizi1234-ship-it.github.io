@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
 
 export interface RpiLiveStatus {
   online: boolean;
@@ -24,41 +24,40 @@ export function useRpiStatus(pollMs = 5000) {
   const [data, setData] = useState<RpiLiveStatus | null>(null);
   const [state, setState] = useState<'loading' | 'live' | 'offline'>('loading');
 
-  useEffect(() => {
-    let active = true;
-
-    const load = async () => {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 3500);
-      try {
-        const res = await fetch(DEFAULT_ENDPOINT, {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = (await res.json()) as RpiLiveStatus;
-        if (active && typeof json.mem_total_mb === 'number') {
-          setData(json);
-          setState('live');
-        }
-      } catch {
-        if (active) {
-          setState('offline');
-        }
-      } finally {
-        window.clearTimeout(timer);
+  const fetchStatus = useCallback(async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(DEFAULT_ENDPOINT, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as RpiLiveStatus;
+      if (typeof json.mem_total_mb === 'number') {
+        setData(json);
+        setState('live');
+      } else {
+        setState('offline');
       }
-    };
+    } catch {
+      setState('offline');
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }, []);
 
-    load();
-    const id = window.setInterval(load, pollMs);
+  useEffect(() => {
+    void fetchStatus();
+    const id = window.setInterval(() => {
+      void fetchStatus();
+    }, pollMs);
     return () => {
-      active = false;
       window.clearInterval(id);
     };
-  }, [pollMs]);
+  }, [fetchStatus, pollMs]);
 
-  return {data, state};
+  return {data, state, refresh: fetchStatus};
 }
 
 export function formatUptime(sec: number): string {

@@ -11,7 +11,7 @@ interface HeroProps {
 }
 
 export function Hero({bgIntensity, onBgIntensityChange}: HeroProps) {
-  const {data: rpiData, state: rpiState} = useRpiStatus(5000);
+  const {data: rpiData, state: rpiState, refresh} = useRpiStatus(5000);
 
   const go = (e: MouseEvent<HTMLAnchorElement>, href: string) => {
     e.preventDefault();
@@ -96,6 +96,7 @@ export function Hero({bgIntensity, onBgIntensityChange}: HeroProps) {
               onBgIntensityChange={onBgIntensityChange}
               rpiData={rpiData}
               rpiState={rpiState}
+              onRefreshRpi={() => void refresh()}
             />
           </div>
         </div>

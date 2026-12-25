@@ -16,6 +16,7 @@ interface LabSimulatorProps {
   onBgIntensityChange: (val: number) => void;
   rpiData: RpiLiveStatus | null;
   rpiState: 'loading' | 'live' | 'offline';
+  onRefreshRpi: () => void;
 }
 
 export function LabSimulator({
@@ -23,34 +24,22 @@ export function LabSimulator({
   onBgIntensityChange,
   rpiData,
   rpiState,
+  onRefreshRpi,
 }: LabSimulatorProps) {
   const [tab, setTab] = useState<SimTab>('rpi');
-  const [forceDemo, setForceDemo] = useState(false);
   const [confidence, setConfidence] = useState(0.6);
-  const [players, setPlayers] = useState(0);
-  const [autoSleep, setAutoSleep] = useState(true);
 
-  const isLive = rpiState === 'live' && rpiData !== null && !forceDemo;
+  const isLive = rpiState === 'live' && rpiData !== null;
   const matched = DETECTIONS.filter((d) => d.score >= confidence);
 
-  // Live или Demo значения для вкладки RPi 5
-  const demoSleeping = players === 0 && autoSleep;
-  const isSleeping = isLive ? rpiData.minecraft_state === 'sleeping' : demoSleeping;
-  const ramUsedGB = isLive
-    ? Number((rpiData.mem_used_mb / 1024).toFixed(2))
-    : demoSleeping
-      ? 0.42
-      : Number((1.4 + players * 0.52 + (players === 0 ? 1.8 : 0.9)).toFixed(2));
+  const isSleeping = isLive ? rpiData.minecraft_state === 'sleeping' : true;
+  const ramUsedGB = isLive ? Number((rpiData.mem_used_mb / 1024).toFixed(2)) : 0;
   const ramTotalGB = isLive && rpiData.mem_total_mb > 0 ? Number((rpiData.mem_total_mb / 1024).toFixed(1)) : 8.0;
-  const cpuLoad = isLive
-    ? Math.round(rpiData.cpu_percent)
-    : demoSleeping
-      ? 4
-      : Math.min(88, 16 + players * 11 + (players === 0 ? 10 : 8));
-  const tempC = isLive ? rpiData.temp_c : demoSleeping ? 43.2 : Number((49.5 + players * 2.1).toFixed(1));
-  const diskFree = isLive ? rpiData.disk_free_gb : 9.9;
-  const diskTotal = isLive ? rpiData.disk_total_gb : 58.0;
-  const uptimeText = isLive ? formatUptime(rpiData.uptime_sec) : 'demo';
+  const cpuLoad = isLive ? Math.round(rpiData.cpu_percent) : 0;
+  const tempC = isLive ? rpiData.temp_c : 0;
+  const diskFree = isLive ? rpiData.disk_free_gb : 0;
+  const diskTotal = isLive ? rpiData.disk_total_gb : 0;
+  const uptimeText = isLive ? formatUptime(rpiData.uptime_sec) : '—';
 
   const tempColor =
     tempC >= 70 ? 'text-sunlit' : tempC >= 58 ? 'text-earth' : 'text-mint';
@@ -65,10 +54,14 @@ export function LabSimulator({
           <div className="flex items-center gap-2 font-mono text-[0.6875rem] uppercase tracking-[0.16em] text-regolith">
             <span
               className={`pulse-dot h-2 w-2 rounded-full ${
-                isLive ? 'bg-mint shadow-[0_0_10px_rgba(103,232,177,0.9)]' : 'bg-cyan'
+                isLive
+                  ? 'bg-mint shadow-[0_0_10px_rgba(103,232,177,0.9)]'
+                  : rpiState === 'loading'
+                    ? 'bg-earth'
+                    : 'bg-sunlit'
               }`}
             />
-            <span>{isLive ? 'RPi 5 · Live' : 'Interactive Lab'}</span>
+            <span>{isLive ? 'RPi 5 · Live' : rpiState === 'loading' ? 'RPi 5 · Sync' : 'RPi 5 · Node'}</span>
           </div>
           <div className="flex gap-1 rounded-lg border border-white/10 bg-void/80 p-1">
             {(
@@ -94,143 +87,112 @@ export function LabSimulator({
 
         {tab === 'rpi' && (
           <div key="rpi" className="panel-enter mt-4 space-y-4">
-            <div className="rounded-xl border border-white/10 bg-void/90 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
-                <span className="text-dust">
-                  {isLive ? 'Живая телеметрия узла' : 'Симуляция нагрузки'}
-                </span>
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-[0.62rem] uppercase tracking-[0.12em] ${
-                    isLive
-                      ? 'border-mint/45 bg-mint/10 text-mint'
-                      : 'border-earth/40 bg-earth/10 text-earth'
-                  }`}
-                >
-                  {isLive ? 'LIVE · 5s' : 'DEMO MODE'}
-                </span>
-              </div>
-
-              <div className="mt-3.5 grid grid-cols-3 gap-2">
-                <div className="rounded-lg border border-white/[0.08] bg-void-2/80 px-2.5 py-2">
-                  <span className="block font-mono text-[0.58rem] uppercase tracking-[0.12em] text-dust">
-                    Темп. CPU
-                  </span>
-                  <span className={`mt-0.5 block font-mono text-sm font-medium ${tempColor}`}>
-                    {tempC.toFixed(1)}°C
-                  </span>
-                </div>
-                <div className="rounded-lg border border-white/[0.08] bg-void-2/80 px-2.5 py-2">
-                  <span className="block font-mono text-[0.58rem] uppercase tracking-[0.12em] text-dust">
-                    Диск своб.
-                  </span>
-                  <span className="mt-0.5 block font-mono text-sm text-regolith">
-                    {diskFree} ГБ
-                  </span>
-                </div>
-                <div className="rounded-lg border border-white/[0.08] bg-void-2/80 px-2.5 py-2">
-                  <span className="block font-mono text-[0.58rem] uppercase tracking-[0.12em] text-dust">
-                    Аптайм
-                  </span>
-                  <span className="mt-0.5 block font-mono text-sm text-regolith">
-                    {uptimeText}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-4 space-y-3">
-                <div>
-                  <div className="flex justify-between font-mono text-[0.68rem] text-dust">
-                    <span>RAM Usage</span>
-                    <span className="text-regolith">
-                      {ramUsedGB} / {ramTotalGB} ГБ
+            {isLive ? (
+              <>
+                <div className="rounded-xl border border-white/10 bg-void/90 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                    <span className="text-dust">Живая телеметрия узла</span>
+                    <span className="rounded-full border border-mint/45 bg-mint/10 px-2.5 py-0.5 text-[0.62rem] uppercase tracking-[0.12em] text-mint">
+                      LIVE · 5s
                     </span>
                   </div>
-                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-earth to-cyan transition-all duration-500"
-                      style={{width: `${Math.min(100, (ramUsedGB / Math.max(ramTotalGB, 1)) * 100)}%`}}
-                    />
+
+                  <div className="mt-3.5 grid grid-cols-3 gap-2">
+                    <div className="rounded-lg border border-white/[0.08] bg-void-2/80 px-2.5 py-2">
+                      <span className="block font-mono text-[0.58rem] uppercase tracking-[0.12em] text-dust">
+                        Темп. CPU
+                      </span>
+                      <span className={`mt-0.5 block font-mono text-sm font-medium ${tempColor}`}>
+                        {tempC.toFixed(1)}°C
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-white/[0.08] bg-void-2/80 px-2.5 py-2">
+                      <span className="block font-mono text-[0.58rem] uppercase tracking-[0.12em] text-dust">
+                        Диск своб.
+                      </span>
+                      <span className="mt-0.5 block font-mono text-sm text-regolith">
+                        {diskFree} ГБ
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-white/[0.08] bg-void-2/80 px-2.5 py-2">
+                      <span className="block font-mono text-[0.58rem] uppercase tracking-[0.12em] text-dust">
+                        Аптайм
+                      </span>
+                      <span className="mt-0.5 block font-mono text-sm text-regolith">
+                        {uptimeText}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    <div>
+                      <div className="flex justify-between font-mono text-[0.68rem] text-dust">
+                        <span>RAM Usage</span>
+                        <span className="text-regolith">
+                          {ramUsedGB} / {ramTotalGB} ГБ
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-earth to-cyan transition-all duration-500"
+                          style={{width: `${Math.min(100, (ramUsedGB / Math.max(ramTotalGB, 1)) * 100)}%`}}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between font-mono text-[0.68rem] text-dust">
+                        <span>CPU Load (4 cores ARM)</span>
+                        <span className="text-regolith">{cpuLoad}%</span>
+                      </div>
+                      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-mint to-earth transition-all duration-500"
+                          style={{width: `${Math.min(100, cpuLoad)}%`}}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 font-mono text-[0.63rem] uppercase tracking-[0.1em]">
+                    <span className="text-dust">
+                      MC: <strong className="text-regolith">{isSleeping ? 'zzZ Спит' : 'Активен'}</strong>
+                    </span>
+                    <span className="text-mint">
+                      {rpiData.vision_worker_online ? 'Go Core + Vision OK' : 'Go Core · 24/7'}
+                    </span>
                   </div>
                 </div>
 
-                <div>
-                  <div className="flex justify-between font-mono text-[0.68rem] text-dust">
-                    <span>CPU Load (4 cores ARM)</span>
-                    <span className="text-regolith">{cpuLoad}%</span>
-                  </div>
-                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-mint to-earth transition-all duration-500"
-                      style={{width: `${Math.min(100, cpuLoad)}%`}}
-                    />
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-void/60 px-3.5 py-2.5 font-mono text-[0.66rem] text-dust">
+                  <span>
+                    Диск: {diskFree} / {diskTotal} ГБ
+                  </span>
+                  <span>Load: {rpiData.load_avg}</span>
                 </div>
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 font-mono text-[0.63rem] uppercase tracking-[0.1em]">
-                <span className="text-dust">
-                  MC: <strong className="text-regolith">{isSleeping ? 'zzZ Спит' : 'Активен'}</strong>
-                </span>
-                <span className="text-mint">
-                  {isLive && rpiData.vision_worker_online
-                    ? 'Go Core + Vision OK'
-                    : 'Go Core · 24/7'}
-                </span>
-              </div>
-            </div>
-
-            {isLive ? (
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-void/60 px-3.5 py-2.5 font-mono text-[0.66rem] text-dust">
-                <span>
-                  Диск: {diskFree} / {diskTotal} ГБ · Load: {rpiData.load_avg}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setForceDemo(true)}
-                  className="shrink-0 text-earth underline-offset-2 hover:underline"
-                >
-                  Тест-режим
-                </button>
-              </div>
+              </>
             ) : (
-              <div className="space-y-3">
-                <div>
-                  <div className="flex items-center justify-between font-mono text-[0.6875rem] uppercase tracking-[0.14em]">
-                    <span className="text-dust">Игроки на сервере (симуляция)</span>
-                    <span className="text-earth">{players}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={6}
-                    step={1}
-                    value={players}
-                    onChange={(e) => setPlayers(Number(e.target.value))}
-                    aria-label="Количество игроков на сервере"
-                    className="range-tech mt-2"
-                  />
+              <div className="rounded-xl border border-white/10 bg-void/90 p-5">
+                <div className="flex items-center justify-between gap-2 font-mono text-xs">
+                  <span className="text-regolith">Raspberry Pi 5 · 8 ГБ</span>
+                  <span className="rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-0.5 text-[0.62rem] uppercase tracking-[0.12em] text-dust">
+                    {rpiState === 'loading' ? 'Подключение...' : 'Телеметрия недоступна'}
+                  </span>
                 </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <label className="flex flex-1 cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-void/60 px-3 py-2 font-mono text-[0.66rem] uppercase tracking-[0.12em] text-regolith">
-                    <span>Автосон (lazymc)</span>
-                    <input
-                      type="checkbox"
-                      checked={autoSleep}
-                      onChange={(e) => setAutoSleep(e.target.checked)}
-                      className="h-4 w-4 accent-[#6fb6ff]"
-                    />
-                  </label>
-
-                  {rpiState === 'live' && forceDemo && (
-                    <button
-                      type="button"
-                      onClick={() => setForceDemo(false)}
-                      className="rounded-lg border border-mint/40 bg-mint/10 px-3 py-2 font-mono text-[0.66rem] uppercase tracking-[0.12em] text-mint"
-                    >
-                      К Live
-                    </button>
-                  )}
+                <p className="mt-3 text-xs leading-relaxed text-dust">
+                  {rpiState === 'loading'
+                    ? 'Запрашиваю актуальные метрики CPU, температуры и памяти с домашнего узла...'
+                    : 'Живые метрики (температура CPU, нагрузка и ОЗУ) отображаются при открытии сайта с узла Raspberry Pi 5 или при подключённом API телеметрии.'}
+                </p>
+                <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
+                  <span className="font-mono text-[0.65rem] text-dust">/api/v1/public/status</span>
+                  <button
+                    type="button"
+                    onClick={onRefreshRpi}
+                    className="rounded-md border border-earth/40 bg-earth/10 px-3 py-1.5 font-mono text-[0.65rem] uppercase tracking-[0.12em] text-earth transition-colors hover:bg-earth hover:text-void"
+                  >
+                    Обновить
+                  </button>
                 </div>
               </div>
             )}
@@ -271,7 +233,7 @@ export function LabSimulator({
               <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between font-mono text-[0.62rem] uppercase tracking-[0.12em] text-dust">
                 <span>Active boxes: {matched.length}/4</span>
                 <span className={matched.length > 0 ? 'text-mint' : 'text-sunlit'}>
-                  {matched.length > 0 ? '4G + LoRa Ready' : 'No Trigger'}
+                  {matched.length > 0 ? 'Cascade 2 (VLM) Ready' : 'No Trigger'}
                 </span>
               </div>
             </div>
@@ -292,7 +254,7 @@ export function LabSimulator({
                 className="range-tech mt-2.5"
               />
               <p className="mt-2 text-xs text-dust">
-                Двигай ползунок, чтобы отсекать ложные блики и управлять срабатыванием детектора.
+                Двигай ползунок, чтобы отсекать ложные блики и управлять срабатыванием первого каскада.
               </p>
             </div>
           </div>
